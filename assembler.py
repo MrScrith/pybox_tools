@@ -8,11 +8,12 @@ def main(argv):
     binaryFile = ''
     ifile = None
     bfile = None
+    verbose = False
 
-    helpMessage = "assemler.py - i <assemblyFileName> -o <binaryFileName>"
+    helpMessage = "assemler.py -i <assemblyFileName> -o <binaryFileName> [-h][-v]"
 
     try:
-        options, args = getopt.getopt(argv, "hi:o:", ["asmfile=", "binfile="])
+        options, args = getopt.getopt(argv, "hi:o:v", ["asmfile=", "binfile="])
     except getopt.GetoptError:
         print(helpMessage)
         sys.exit(2)
@@ -24,6 +25,8 @@ def main(argv):
             inputFile = arg
         elif opt in ("-o", "--binfile"):
             binaryFile = arg
+        elif opt == "-v":
+            verbose = True
 
     if inputFile == '':
         print(helpMessage)
@@ -43,20 +46,23 @@ def main(argv):
         print("Issue opening input and output files")
         sys.exit(2)
 
-    print("input and output opened, about to parse assembly.")
-    parseAsm(ifile, bfile)
-    print("Parser finished, closing up.")
+    if(verbose):
+        print("input and output opened, about to parse assembly.")
+    parseAsm(ifile, bfile, verbose)
+    if(verbose):
+        print("Parser finished, closing up.")
 
     ifile.close()
     bfile.flush()
     bfile.close()
 
 
-def parseAsm(asmFile, binFile):
+def parseAsm(asmFile, binFile, verbose):
     nextVariable = 0
     progStrings = []
     labelList = {}
     variableList = {}
+    bytesWritten = 0
 
     SKIP_FOR_SET = "SKIPFORSET"
 
@@ -74,6 +80,8 @@ def parseAsm(asmFile, binFile):
                 variableList[vname] = nextVariable
                 nextVariable += 1
             line = line.partition('@')[0] + '@' + variableList[vname]
+            if(verbose):
+                print("Variable {} encountered.".format(vname))
 
         if '#' in line:
             # Comment exists within the line
@@ -89,10 +97,13 @@ def parseAsm(asmFile, binFile):
             # Labels aren't add to the line, but their location is recorded, however
             # the location ends up being the next instruction, not the previous.
             labelList[line.upper()[1:-1]] = len(progStrings)
+            if (verbose):
+                print("Label {} added for line {}".format(line.upper()[1:-1],len(progStrings)))
+
         elif len(line) > 0:
             # labels aren't added to the strings
             progStrings.append(line)
-            # If it is a "set" operation it has two lines
+            # If it is a "set" operation it takes up two lines even though it comes in on one.
             if line.upper()[0:3] == "SET":
                 progStrings.append(SKIP_FOR_SET)
 
@@ -108,44 +119,45 @@ def parseAsm(asmFile, binFile):
             # take two 'words' (two 16bit values)
             continue
 
-        parsed_com = line.upper().split(':')
+        parsed_com = line.upper().split(' ')
 
         comm = parsed_com[0][0:3]
 
         if   comm == "CPY":
-            data = 0x0001 | parse_source(parsed_com[1]) | parse_dest(parsed_com[2])
+            data = 0x1000 | parse_source(parsed_com[1]) | parse_dest(parsed_com[2])
         elif comm == "ST0":
-            data = 0x0000 | parse_dest(parsed_com[1])
-        elif comm == "ST1":
             data = 0x1001 | parse_dest(parsed_com[1])
+        elif comm == "ST1":
+            data = 0x2000 | parse_dest(parsed_com[1])
         elif comm == "STN":
-            data = 0x1000 | parse_dest(parsed_com[1])
+            # Set Negative 1 is assumed to be a signed operation.
+            data = 0x2011 | parse_dest(parsed_com[1]) 
         elif comm == "INC":
-            data = 0x2001 | parse_signed(parsed_com[0]) | parse_source(parsed_com[1])
+            data = 0x3000 | parse_signed(parsed_com[0]) | parse_source(parsed_com[1])
         elif comm == "DEC":
-            data = 0x2000 | parse_signed(parsed_com[0]) | parse_source(parsed_com[1])
+            data = 0x3001 | parse_signed(parsed_com[0]) | parse_source(parsed_com[1])
         elif comm == "ADD":
-            data = 0x3001 | parse_signed(parsed_com[0]) | parse_source(parsed_com[1]) | parse_dest(parsed_com[2])
-        elif comm == "SUB":
-            data = 0x3000 | parse_signed(parsed_com[0]) | parse_source(parsed_com[1]) | parse_dest(parsed_com[2])
-        elif comm == "MUL":
-            data = 0x4001 | parse_signed(parsed_com[0]) | parse_source(parsed_com[1]) | parse_dest(parsed_com[2])
-        elif comm == "DIV":
             data = 0x4000 | parse_signed(parsed_com[0]) | parse_source(parsed_com[1]) | parse_dest(parsed_com[2])
+        elif comm == "SUB":
+            data = 0x4001 | parse_signed(parsed_com[0]) | parse_source(parsed_com[1]) | parse_dest(parsed_com[2])
+        elif comm == "MUL":
+            data = 0x5000 | parse_signed(parsed_com[0]) | parse_source(parsed_com[1]) | parse_dest(parsed_com[2])
+        elif comm == "DIV":
+            data = 0x5001 | parse_signed(parsed_com[0]) | parse_source(parsed_com[1]) | parse_dest(parsed_com[2])
         elif comm == "AND":
-            data = 0x5001 | parse_source(parsed_com[1]) | parse_dest(parsed_com[2])
+            data = 0x6000 | parse_source(parsed_com[1]) | parse_dest(parsed_com[2])
         elif comm == "ORR":
-            data = 0x5000 | parse_source(parsed_com[1]) | parse_dest(parsed_com[2])
+            data = 0x6001 | parse_source(parsed_com[1]) | parse_dest(parsed_com[2])
         elif comm == "NOT":
-            data = 0x6001 | parse_source(parsed_com[1])
-        elif comm == "NEG":
-            data = 0x6000 | parse_source(parsed_com[1])
-        elif comm == "BSL":
-            data = 0x7001 | parse_source(parsed_com[1])
-        elif comm == "BSR":
             data = 0x7000 | parse_source(parsed_com[1])
+        elif comm == "NEG":
+            data = 0x7001 | parse_source(parsed_com[1])
+        elif comm == "BSL":
+            data = 0x8000 | parse_source(parsed_com[1])
+        elif comm == "BSR":
+            data = 0x8001 | parse_source(parsed_com[1])
         elif comm == "SET":
-            data = 0x8000 | parse_dest(parsed_com[1])
+            data = 0x9000 | parse_dest(parsed_com[1])
             hasLitValue = True
             val = parsed_com[2]
             if val[0] == '@':
@@ -161,9 +173,14 @@ def parseAsm(asmFile, binFile):
                 litData = int(val,0)
 
         elif comm == "FNC":
-            data = 0x9001
+            data = 0xA000
         elif comm == "FNR":
-            data = 0x9000
+            data = 0xA001
+        elif comm == "HLT":
+            data = 0x0000
+        else:
+            etxt = "Encountered invalid assembly instruction: {}, halting assembly process."
+            raise ValueError(etxt.format(line))
 
         if parsed_com[-1] == "NOJ":
             pass
@@ -184,10 +201,17 @@ def parseAsm(asmFile, binFile):
 
         if binFile:
             binFile.write(struct.pack('H', data))
+            bytesWritten = bytesWritten + 2
 
             if ( hasLitValue ):
                 binFile.write(struct.pack('H', litData))
-
+                bytesWritten = bytesWritten + 2
+        if (verbose):
+            print("Line: {} - binary: 0x{:X}".format(line,data))
+            if (hasLitValue):
+                print("Literal value: 0x{:X}".format(litData))
+    if (verbose):
+        print("Finished parsing, {} bytes written to file.".format(bytesWritten))
 
 
 def  parse_signed(comm):
@@ -206,30 +230,36 @@ def parse_source(source):
 
     rval = 0x0000
 
-    if source == "RJP":
+    if source == "JMP":
         pass
-    elif source == "RMA":
+    elif source == "MAR":
         rval = 0x0100
-    elif source == "RMD":
+    elif source == "MDR":
         rval = 0x0200
-    elif source == "RG1":
+    elif source == "GP0":
         rval = 0x0300
-    elif source == "RG2":
+    elif source == "GP1":
         rval = 0x0400
-    elif source == "RG3":
+    elif source == "GP2":
         rval = 0x0500
-    elif source == "RG4":
+    elif source == "GP3":
         rval = 0x0600
-    elif source == "RG5":
+    elif source == "GP4":
         rval = 0x0700
-    elif source == "RIS":
+    elif source == "ISR":
         rval = 0x0800
-    elif source == "RPC":
+    elif source == "PCR":
         rval = 0x0900
-    elif source == "RST":
+    elif source == "STR":
         rval = 0x0A00
-    elif source == "RAL":
+    elif source == "ALU":
         rval = 0x0B00
+    elif source == "FLG":
+        rval = 0x0F00
+    else:
+        etxt = "Encountered invalid source location: {}, halting assembly process."
+        raise ValueError(etxt.format(source))
+
 
     return rval
 
@@ -237,22 +267,25 @@ def parse_dest(dest):
 
     rval = 0x0000
 
-    if dest == "RJP":
+    if dest == "JMP":
         pass
-    elif dest == "RMA":
+    elif dest == "MAR":
         rval = 0x0020
-    elif dest == "RMD":
+    elif dest == "MDR":
         rval = 0x0040
-    elif dest == "RG1":
+    elif dest == "GP0":
         rval = 0x0060
-    elif dest == "RG2":
+    elif dest == "GP1":
         rval = 0x0080
-    elif dest == "RG3":
+    elif dest == "GP2":
         rval = 0x00A0
-    elif dest == "RG4":
+    elif dest == "GP3":
         rval = 0x00C0
-    elif dest == "RG5":
+    elif dest == "GP4":
         rval = 0x00E0
+    else:
+        etxt = "Encountered invalid source location: {}, halting assembly process."
+        raise ValueError(etxt.format(source))
 
     return rval
 
