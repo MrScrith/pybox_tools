@@ -110,6 +110,20 @@ def parseAsm(asmFile, binFile, verbose):
     # Now that it's been pre-processed, now we start putting it all together.
     for line in progStrings:
 
+        parsed_com = line.upper().split()
+        if parsed_com[0] == ".WORD":
+            if len(parsed_com) != 2:
+                raise ValueError("Expected .WORD followed by a 16-bit value.")
+            data = int(parsed_com[1], 0)
+            if data < 0 or data > 0xFFFF:
+                raise ValueError(".WORD value must be between 0 and 65535.")
+            if binFile:
+                binFile.write(struct.pack('H', data))
+                bytesWritten += 2
+            if verbose:
+                print("Line: {} - binary: 0x{:X}".format(line, data))
+            continue
+
         hasLitValue = False
         data = 0x0000
         litData = 0x0000
@@ -118,8 +132,6 @@ def parseAsm(asmFile, binFile, verbose):
             # Skip, just used for aligning labels to consider set operations which
             # take two 'words' (two 16bit values)
             continue
-
-        parsed_com = line.upper().split(' ')
 
         comm = parsed_com[0][0:3]
 
